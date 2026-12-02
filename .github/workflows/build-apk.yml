@@ -1,0 +1,87 @@
+name: Build AR-ESPORTS Android APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Capacitor & Assets CLI
+        run: |
+          npm install --no-save --legacy-peer-deps @capacitor/core@^6.2.0 @capacitor/cli@^6.2.0 @capacitor/android@^6.2.0 @capacitor/assets@^3.0.5
+
+      - name: Prepare Web Assets & Android Project
+        run: |
+          node scripts/prepare-android.mjs --pre
+          rm -rf android
+          npx cap add android
+          npx capacitor-assets generate --android
+          node scripts/prepare-android.mjs --post
+          npx cap sync android
+
+      - name: Build & Sign Release APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          UNSIGNED_APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          ALIGNED_APK="app/build/outputs/apk/release/app-release-aligned.apk"
+          FINAL_APK="../AR-ESPORTS-v2.1.0.apk"
+
+          "$BUILD_TOOLS_DIR/zipalign" -p -f -v 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+
+          keytool -genkeypair -v \
+            -keystore release.jks \
+            -alias aresports \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass aresports2026 -keypass aresports2026 \
+            -dname "CN=AR-ESPORTS, OU=Gaming, O=AR-ESPORTS, L=Kolkata, ST=WB, C=IN"
+
+          "$BUILD_TOOLS_DIR/apksigner" sign \
+            --ks release.jks \
+            --ks-key-alias aresports \
+            --ks-pass pass:aresports2026 \
+            --key-pass pass:aresports2026 \
+            --out "$FINAL_APK" \
+            "$ALIGNED_APK"
+
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$FINAL_APK"
+          ls -lh "$FINAL_APK"
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AR-ESPORTS-v2.1.0-apk
+          path: AR-ESPORTS-v2.1.0.apk
+
+      - name: Publish APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v2.1.0-b${{ github.run_number }}"
+          gh release create "$TAG" AR-ESPORTS-v2.1.0.apk \
+            --title "AR-ESPORTS v2.1.0 (Build #${{ github.run_number }})" \
+            --notes "Official AR-ESPORTS Free Fire Tournament Android APK with custom AR-ESPORTS launcher icon, fast Auto UPI deposit gateway, 3-step Refer & Earn system, and full Admin Panel integration." \
+            --latest
