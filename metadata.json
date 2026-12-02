@@ -1,0 +1,6 @@
+{
+  "name": "AR-ESPORTS — Free Fire Tournaments",
+  "description": "Free Fire Esports Tournament Management App with INR (₹) Currency and Auto UPI Payment Gateway.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
